@@ -237,8 +237,7 @@ static esp_err_t api_wifi_reset_post_handler(httpd_req_t *req) {
   return ret;
 }
 
-static esp_err_t captive_portal_404_handler(httpd_req_t *req,
-                                            httpd_err_code_t err) {
+static esp_err_t send_captive_redirect(httpd_req_t *req) {
   char ip[16] = {0};
   wifi_manager_get_ip_str(ip, sizeof(ip));
   char location[32];
@@ -246,8 +245,24 @@ static esp_err_t captive_portal_404_handler(httpd_req_t *req,
 
   httpd_resp_set_status(req, "302 Found");
   httpd_resp_set_hdr(req, "Location", location);
-  httpd_resp_send(req, "Redirecting to Wi-Fi setup...", HTTPD_RESP_USE_STRLEN);
-  return ESP_OK;
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  return httpd_resp_send(req, "Redirecting to Wi-Fi setup...",
+                         HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t captive_portal_get_handler(httpd_req_t *req) {
+  return send_captive_redirect(req);
+}
+
+static esp_err_t captive_portal_404_handler(httpd_req_t *req,
+                                            httpd_err_code_t err) {
+  (void)err;
+  return send_captive_redirect(req);
+}
+
+static esp_err_t favicon_get_handler(httpd_req_t *req) {
+  httpd_resp_set_status(req, "204 No Content");
+  return httpd_resp_send(req, NULL, 0);
 }
 
 static esp_err_t ws_handler(httpd_req_t *req) {
@@ -310,7 +325,8 @@ esp_err_t web_server_start(void) {
   }
 
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.max_uri_handlers = 16;
+  config.max_uri_handlers = 20;
+  config.lru_purge_enable = true;
 
   ESP_LOGI(TAG, "Starting server on port: '%d'", config.server_port);
   esp_err_t ret = httpd_start(&server, &config);
@@ -325,6 +341,9 @@ esp_err_t web_server_start(void) {
       {.uri = "/style.css", .method = HTTP_GET, .handler = style_get_handler},
       {.uri = "/app.js", .method = HTTP_GET, .handler = app_js_get_handler},
       {.uri = "/wifi.js", .method = HTTP_GET, .handler = wifi_js_get_handler},
+      {.uri = "/favicon.ico",
+       .method = HTTP_GET,
+       .handler = favicon_get_handler},
       {.uri = "/api/status",
        .method = HTTP_GET,
        .handler = api_status_get_handler},
@@ -346,6 +365,30 @@ esp_err_t web_server_start(void) {
   }
 
   if (wifi_manager_is_ap_mode()) {
+    const httpd_uri_t captive_uris[] = {
+        {.uri = "/hotspot-detect.html",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+        {.uri = "/generate_204",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+        {.uri = "/gen_204",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+        {.uri = "/connecttest.txt",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+        {.uri = "/ncsi.txt",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+        {.uri = "/redirect",
+         .method = HTTP_GET,
+         .handler = captive_portal_get_handler},
+    };
+    for (size_t i = 0; i < sizeof(captive_uris) / sizeof(captive_uris[0]);
+         i++) {
+      httpd_register_uri_handler(server, &captive_uris[i]);
+    }
     httpd_register_err_handler(server, HTTPD_404_NOT_FOUND,
                                captive_portal_404_handler);
   }
