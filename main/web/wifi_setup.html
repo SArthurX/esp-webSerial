@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ESP-WebSerial Wi-Fi Setup</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h2>ESP-WebSerial Wi-Fi Setup</h2>
+      <div id="device-status" class="status">Loading device status...</div>
+    </div>
+    <div class="controls">
+      <a id="back-link" class="btn-link hidden" href="/">Serial Monitor</a>
+    </div>
+  </header>
+
+  <main class="setup-container">
+    <section class="card">
+      <div class="card-header">
+        <h3>Available Wi-Fi Networks</h3>
+        <button id="scan-btn" type="button">Scan</button>
+      </div>
+      <div id="scan-status" class="hint">Click "Scan" to search nearby networks.</div>
+      <ul id="network-list" class="network-list"></ul>
+    </section>
+
+    <section class="card">
+      <h3>Configure Wi-Fi</h3>
+      <form id="wifi-form" class="wifi-form">
+        <label for="ssid">Wi-Fi SSID</label>
+        <input id="ssid" name="ssid" type="text" maxlength="32" required placeholder="Select a network or enter SSID">
+
+        <label for="password">Password</label>
+        <div class="password-row">
+          <input id="password" name="password" type="password" maxlength="64" placeholder="Leave blank for open network">
+          <button id="toggle-pass-btn" type="button">Show</button>
+        </div>
+
+        <div class="form-actions">
+          <button id="save-btn" class="primary" type="submit">Save &amp; Connect</button>
+          <button id="reset-btn" class="danger" type="button">Reset Saved Wi-Fi</button>
+        </div>
+      </form>
+      <div id="form-message" class="message"></div>
+    </section>
+  </main>
+
+  <script src="/wifi.js"></script>
+</body>
+</html>

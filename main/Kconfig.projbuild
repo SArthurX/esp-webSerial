@@ -1,15 +1,22 @@
-menu "WiFi Configuration"
+menu "ESP-WebSerial Wi-Fi Provisioning"
 
-    config ESP_WIFI_SSID
-        string "WiFi SSID"
-        default "MYOUR_WIFI_SSID"
+    config ESP_AP_SSID
+        string "Provisioning AP SSID"
+        default "ESP-WebSerial-Setup"
         help
-            Enter your WiFi SSID here.
+            Wi-Fi hotspot name created when the device cannot connect to a saved Wi-Fi network.
 
-    config ESP_WIFI_PASSWORD
-        string "WiFi Password"
-        default "YOUR_WIFI_PASSWORD"
+    config ESP_AP_PASSWORD
+        string "Provisioning AP Password"
+        default ""
         help
-            Enter your WiFi Password here.
+            Optional password for the provisioning AP (at least 8 characters). Leave empty for an open AP.
+
+    config ESP_WIFI_STA_MAX_RETRY
+        int "Maximum STA connection retries before AP fallback"
+        default 5
+        range 1 20
+        help
+            Number of retry attempts before falling back to AP provisioning mode.
 
 endmenu
