@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>ESP32 Serial Monitor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h2>ESP-WebSerial</h2>
+      <div id="status" class="status connecting">Connecting...</div>
+    </div>
+    <div class="controls">
+      <label class="toggle">
+        <input type="checkbox" id="autoscroll" checked>
+        Auto-scroll
+      </label>
+      <button id="clear-btn" type="button">Clear</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="terminal"></div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
