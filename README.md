@@ -16,7 +16,19 @@ Connect your target device (e.g., a sensor or another MCU) to the ESP32 as follo
 
 > Note: The baud rate is set to 115200. Ensure your target device matches this speed.
 
-## Build and Flash
+## Flash Online (No Build Environment Needed)
+
+Every version tag (`v*`) automatically builds a **single merged `.bin` file** (containing bootloader, partition table, and firmware) in GitHub Releases.
+
+1. Download `esp-webSerial-esp32-<version>-merged.bin` from the GitHub **Releases** page.
+2. Open **[https://esptool.spacehuhn.com/](https://esptool.spacehuhn.com/)** in Chrome or Edge.
+3. Click **Connect** and select your ESP32 serial port.
+4. Select the downloaded `*-merged.bin` file and set the flash offset address to **`0x0`**.
+5. Click **Program** to flash.
+
+> Because the release artifact is a pre-merged binary (`idf.py merge-bin`), you only need to upload **one file at `0x0`** without manually specifying separate bootloader/partition offsets.
+
+## Build and Flash Locally
 
 Use the ESP-IDF command line tool to build and upload the firmware:
 
@@ -32,8 +44,23 @@ Use the ESP-IDF command line tool to build and upload the firmware:
    ```bash
    idf.py -p PORT flash monitor
    ```
+4. (Optional) Export a single merged `.bin` locally for web flashing at `0x0`:
+   ```bash
+   idf.py merge-bin -o esp-webSerial-merged.bin
+   ```
 
 > Optional: You can customize the provisioning AP hotspot name, AP password, and STA retry limit via `idf.py menuconfig` -> `ESP-WebSerial Wi-Fi Provisioning`.
+
+## Release via CI/CD
+
+Push a version tag starting with `v` to trigger `.github/workflows/release.yml`:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+GitHub Actions will build the firmware using ESP-IDF v5.4, merge it into a single `*-merged.bin` file, and publish it to GitHub Releases. You can also trigger a test build manually from the **Actions** tab (`workflow_dispatch`).
 
 ## Wi-Fi Configuration (First Boot / Fallback AP Mode)
 

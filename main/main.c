@@ -5,12 +5,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "soc/soc_caps.h"
 #include "web_server.h"
 #include "wifi_manager.h"
 #include <stdio.h>
 #include <stdlib.h>
 
+#if SOC_UART_HP_NUM > 2
 #define UART_PORT_NUM UART_NUM_2
+#else
+#define UART_PORT_NUM UART_NUM_1
+#endif
 #define TX_PIN 4
 #define RX_PIN 5
 #define UART_BAUD_RATE 115200
