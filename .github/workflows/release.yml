@@ -2,6 +2,8 @@ name: Build and Release Firmware
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -18,8 +20,78 @@ permissions:
   id-token: write
 
 jobs:
+  version:
+    name: Determine / Auto-bump Version Tag
+    runs-on: ubuntu-latest
+    concurrency:
+      group: auto-tag-${{ github.ref }}
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+      should_release: ${{ steps.bump.outputs.should_release }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve or create version tag
+        id: bump
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            echo "Triggered by manual tag: $TAG"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_REF}" == "refs/heads/main" && "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            git fetch --tags --force
+
+            EXISTING_TAG=$(git tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1 || true)
+            if [[ -n "$EXISTING_TAG" ]]; then
+              echo "HEAD already tagged as $EXISTING_TAG, reusing tag."
+              TAG="$EXISTING_TAG"
+            else
+              TAG=$(python3 - << 'PY'
+          import re, subprocess
+
+          tags = subprocess.check_output(
+              ["git", "tag", "-l", "v*", "--sort=-v:refname"], text=True
+          ).splitlines()
+
+          latest = None
+          for t in tags:
+              t = t.strip()
+              if re.fullmatch(r"v\d+(?:\.\d+)*", t):
+                  latest = t
+                  break
+
+          if not latest:
+              print("v1.0.0")
+          else:
+              nums = [int(x) for x in latest[1:].split(".")]
+              nums[-1] += 1
+              print("v" + ".".join(str(n) for n in nums))
+          PY
+              )
+              echo "Creating and pushing new tag: $TAG"
+              git tag "$TAG"
+              git push origin "$TAG"
+            fi
+
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            TAG="dev-${GITHUB_SHA::7}"
+            echo "Manual dispatch build: $TAG"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.target }})
+    needs: version
     runs-on: ubuntu-latest
     container:
       image: espressif/idf:release-v5.4
@@ -33,24 +105,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine release version
-        id: version
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build and merge firmware binary
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         shell: bash
         run: |
           . "$IDF_PATH/export.sh"
           mkdir -p "$GITHUB_WORKSPACE/dist"
           idf.py set-target "${{ matrix.target }}"
           idf.py build
-          OUT_BIN="$GITHUB_WORKSPACE/dist/esp-webSerial-${{ matrix.target }}-${{ steps.version.outputs.tag }}-merged.bin"
+          OUT_BIN="$GITHUB_WORKSPACE/dist/esp-webSerial-${{ matrix.target }}-${TAG}-merged.bin"
           idf.py merge-bin -f raw -o "$OUT_BIN"
           ls -lh "$OUT_BIN"
 
@@ -62,8 +126,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, build]
+    if: needs.version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -73,10 +137,10 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.version.outputs.tag }}
           OWNER: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.event.repository.name }}
         run: |
@@ -98,16 +162,20 @@ jobs:
           3. Scan and select your Wi-Fi network, enter the password, and click **Save & Connect**.
           EOF
 
-          gh release create "$TAG" release-assets/*.bin \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "ESP-WebSerial $TAG" \
-            --notes-file release_notes.md \
-            --generate-notes
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.bin --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release-assets/*.bin \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "ESP-WebSerial $TAG" \
+              --notes-file release_notes.md \
+              --generate-notes
+          fi
 
   deploy-pages:
     name: Deploy Web Flasher to GitHub Pages
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.deploy_pages)
+    needs: [version, build]
+    if: needs.version.outputs.should_release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.deploy_pages)
     runs-on: ubuntu-latest
     concurrency:
       group: pages
@@ -128,8 +196,7 @@ jobs:
 
       - name: Assemble Web Flasher site and manifest.json
         env:
-          GITHUB_REF: ${{ github.ref }}
-          GITHUB_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.version.outputs.tag }}
         run: |
           cp -r web_flasher/* site/
           python3 - << 'PY'
@@ -145,11 +212,7 @@ jobs:
               "esp32h2": "ESP32-H2",
           }
 
-          ref = os.environ["GITHUB_REF"]
-          if ref.startswith("refs/tags/"):
-              version = ref[len("refs/tags/"):]
-          else:
-              version = f"dev-{os.environ['GITHUB_SHA'][:7]}"
+          version = os.environ["VERSION"]
 
           builds = []
           for bin_path in sorted(glob.glob("site/firmware/*.bin")):

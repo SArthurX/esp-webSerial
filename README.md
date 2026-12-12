@@ -59,17 +59,19 @@ Use the ESP-IDF command line tool to build and upload the firmware:
 
 ## Release via CI/CD
 
-Push a version tag starting with `v` to trigger `.github/workflows/release.yml`:
+Every push to `main` automatically triggers `.github/workflows/release.yml`:
+
+1. Increments the latest `v*` tag by `+1` (e.g., `v2.0.0` -> `v2.0.1`) and pushes the new tag.
+2. Builds the firmware using ESP-IDF v5.4 and merges it into a single `*-merged.bin` file.
+3. Publishes a GitHub Release with the merged `.bin` attached.
+4. Generates `manifest.json` and deploys the self-hosted Web Flasher (`web_flasher/`) + firmware to **GitHub Pages**.
+
+If you want to bump a major or minor version manually (e.g., `v3.0.0`), you can still push a tag directly:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v3.0.0
+git push origin v3.0.0
 ```
-
-GitHub Actions will:
-1. Build the firmware using ESP-IDF v5.4 and merge it into a single `*-merged.bin` file.
-2. Publish a GitHub Release with the merged `.bin` attached.
-3. Generate `manifest.json` and deploy the self-hosted Web Flasher (`web_flasher/`) + firmware to **GitHub Pages**.
 
 You can also trigger a build and Pages deployment manually from the **Actions** tab (`workflow_dispatch`).
 
