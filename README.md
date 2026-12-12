@@ -16,17 +16,23 @@ Connect your target device (e.g., a sensor or another MCU) to the ESP32 as follo
 
 > Note: The baud rate is set to 115200. Ensure your target device matches this speed.
 
-## Flash Online (No Build Environment Needed)
+## Flash Online (Self-Hosted Web Flasher)
 
-Every version tag (`v*`) automatically builds a **single merged `.bin` file** (containing bootloader, partition table, and firmware) in GitHub Releases.
+This repository includes a self-hosted Web Serial flasher powered by **ESP Web Tools** and deployed automatically to **GitHub Pages** on every release tag (`v*`).
 
-1. Download `esp-webSerial-esp32-<version>-merged.bin` from the GitHub **Releases** page.
-2. Open **[https://esptool.spacehuhn.com/](https://esptool.spacehuhn.com/)** in Chrome or Edge.
-3. Click **Connect** and select your ESP32 serial port.
-4. Select the downloaded `*-merged.bin` file and set the flash offset address to **`0x0`**.
-5. Click **Program** to flash.
+1. Open your GitHub Pages Web Flasher URL (`https://<your-username>.github.io/esp-webSerial/`) in **Chrome** or **Edge**.
+2. Plug in your ESP32 via USB and click **Connect & Flash ESP32**.
+3. Select the ESP32 serial port and click **Install**—no manual `.bin` download or partition offset required.
 
-> Because the release artifact is a pre-merged binary (`idf.py merge-bin`), you only need to upload **one file at `0x0`** without manually specifying separate bootloader/partition offsets.
+> One-time GitHub setup: In your repository go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+
+### Manual Single-File Flashing (Optional)
+
+Every GitHub Release also attaches a pre-merged `esp-webSerial-esp32-<version>-merged.bin` file (bootloader + partition table + firmware). If you prefer offline flashing, flash that single file at offset **`0x0`**:
+
+```bash
+esptool.py --chip esp32 write_flash 0x0 esp-webSerial-esp32-<version>-merged.bin
+```
 
 ## Build and Flash Locally
 
@@ -44,9 +50,9 @@ Use the ESP-IDF command line tool to build and upload the firmware:
    ```bash
    idf.py -p PORT flash monitor
    ```
-4. (Optional) Export a single merged `.bin` locally for web flashing at `0x0`:
+4. (Optional) Export a single merged `.bin` locally for flashing at `0x0`:
    ```bash
-   idf.py merge-bin -o esp-webSerial-merged.bin
+   idf.py merge-bin -f raw -o esp-webSerial-merged.bin
    ```
 
 > Optional: You can customize the provisioning AP hotspot name, AP password, and STA retry limit via `idf.py menuconfig` -> `ESP-WebSerial Wi-Fi Provisioning`.
@@ -60,7 +66,12 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions will build the firmware using ESP-IDF v5.4, merge it into a single `*-merged.bin` file, and publish it to GitHub Releases. You can also trigger a test build manually from the **Actions** tab (`workflow_dispatch`).
+GitHub Actions will:
+1. Build the firmware using ESP-IDF v5.4 and merge it into a single `*-merged.bin` file.
+2. Publish a GitHub Release with the merged `.bin` attached.
+3. Generate `manifest.json` and deploy the self-hosted Web Flasher (`web_flasher/`) + firmware to **GitHub Pages**.
+
+You can also trigger a build and Pages deployment manually from the **Actions** tab (`workflow_dispatch`).
 
 ## Wi-Fi Configuration (First Boot / Fallback AP Mode)
 

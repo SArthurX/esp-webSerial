@@ -5,9 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      deploy_pages:
+        description: 'Deploy Web Flasher to GitHub Pages'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   build:
@@ -69,21 +77,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
-          cat << 'EOF' > release_notes.md
-          ## Flash Online via Spacehuhn Web ESPTool
+          PAGES_URL="https://${OWNER,,}.github.io/${REPO_NAME}/"
+          cat << EOF > release_notes.md
+          ## Flash Online (1-Click Web Flasher)
 
-          This release provides a **single merged `.bin` file** (bootloader + partition table + firmware combined), so you do **not** need to configure separate partition offsets.
+          Open the self-hosted Web Flasher in Chrome or Edge:
+          - **${PAGES_URL}**
 
-          1. Download the `*-merged.bin` file matching your chip below.
-          2. Open [https://esptool.spacehuhn.com/](https://esptool.spacehuhn.com/) in Chrome or Edge.
-          3. Click **Connect** and select your ESP32 serial port.
-          4. Select the downloaded `*-merged.bin` file and set the flash address (offset) to **`0x0`**.
-          5. Click **Program** to flash.
+          Plug in your ESP32, click **Connect & Flash ESP32**, and select your serial port. No manual download or partition offset needed.
+
+          ### Alternative: Manual Single-File Flashing
+          You can also download the \`*-merged.bin\` asset below and flash it at offset **\`0x0\`** using \`esptool.py\` or any WebSerial flasher.
 
           ## First-Time Wi-Fi Setup
-          1. After flashing, connect to the Wi-Fi hotspot **`ESP-WebSerial-Setup`**.
-          2. Open **`http://192.168.4.1`** (or wait for the captive portal to pop up).
+          1. After flashing, connect to the Wi-Fi hotspot **\`ESP-WebSerial-Setup\`**.
+          2. Open **\`http://192.168.4.1\`** (or wait for the captive portal to pop up).
           3. Scan and select your Wi-Fi network, enter the password, and click **Save & Connect**.
           EOF
 
@@ -92,3 +103,90 @@ jobs:
             --title "ESP-WebSerial $TAG" \
             --notes-file release_notes.md \
             --generate-notes
+
+  deploy-pages:
+    name: Deploy Web Flasher to GitHub Pages
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.deploy_pages)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: site/firmware
+          merge-multiple: true
+
+      - name: Assemble Web Flasher site and manifest.json
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          cp -r web_flasher/* site/
+          python3 - << 'PY'
+          import glob, json, os, re
+
+          chip_map = {
+              "esp32": "ESP32",
+              "esp32s2": "ESP32-S2",
+              "esp32s3": "ESP32-S3",
+              "esp32c2": "ESP32-C2",
+              "esp32c3": "ESP32-C3",
+              "esp32c6": "ESP32-C6",
+              "esp32h2": "ESP32-H2",
+          }
+
+          ref = os.environ["GITHUB_REF"]
+          if ref.startswith("refs/tags/"):
+              version = ref[len("refs/tags/"):]
+          else:
+              version = f"dev-{os.environ['GITHUB_SHA'][:7]}"
+
+          builds = []
+          for bin_path in sorted(glob.glob("site/firmware/*.bin")):
+              filename = os.path.basename(bin_path)
+              m = re.match(r"esp-webSerial-([a-z0-9]+)-.+-merged\.bin$", filename)
+              target = m.group(1) if m else "esp32"
+              chip_family = chip_map.get(target, target.upper())
+              builds.append({
+                  "chipFamily": chip_family,
+                  "parts": [
+                      {
+                          "path": f"firmware/{filename}",
+                          "offset": 0,
+                      }
+                  ],
+              })
+
+          manifest = {
+              "name": "ESP-WebSerial",
+              "version": version,
+              "new_install_prompt_erase": True,
+              "builds": builds,
+          }
+
+          with open("site/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

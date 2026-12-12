@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP-WebSerial Web Flasher</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Courier New', monospace;
+      background: #121212;
+      color: #e0e0e0;
+      margin: 0;
+      padding: 24px 16px;
+      line-height: 1.6;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    header {
+      border-bottom: 1px solid #2e2e2e;
+      padding-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0 0 6px 0;
+      color: #00ff00;
+      font-size: 1.7rem;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: #aaa;
+      font-size: 0.95rem;
+    }
+
+    .card {
+      background: #1b1b1b;
+      border: 1px solid #303030;
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    .card h2 {
+      margin: 0 0 12px 0;
+      color: #00ff00;
+      font-size: 1.15rem;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+    }
+
+    .badge {
+      background: #252525;
+      border: 1px solid #3c3c3c;
+      border-radius: 4px;
+      padding: 4px 10px;
+      color: #d0d0d0;
+    }
+
+    .badge strong {
+      color: #00ff00;
+    }
+
+    .flash-area {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .install-btn {
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: bold;
+      background: #1b5e20;
+      color: #ffffff;
+      border: 1px solid #2e7d32;
+      border-radius: 6px;
+      padding: 12px 22px;
+      cursor: pointer;
+    }
+
+    .install-btn:hover {
+      background: #2e7d32;
+    }
+
+    .warn {
+      color: #ff8a80;
+      font-size: 0.9rem;
+    }
+
+    .hint {
+      color: #9e9e9e;
+      font-size: 0.85rem;
+      margin: 0;
+    }
+
+    ol {
+      margin: 0;
+      padding-left: 20px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    code {
+      background: #0d0d0d;
+      color: #00ff00;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid #2a2a2a;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th,
+    td {
+      border: 1px solid #303030;
+      padding: 8px 10px;
+      text-align: left;
+    }
+
+    th {
+      background: #232323;
+      color: #00ff00;
+    }
+
+    .download-list {
+      list-style: none;
+      padding: 0;
+      margin: 8px 0 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    a {
+      color: #69f0ae;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>ESP-WebSerial Web Flasher</h1>
+      <p class="subtitle">Flash ESP-WebSerial firmware directly from your browser via Web Serial (no drivers or local ESP-IDF required).</p>
+    </header>
+
+    <section class="card">
+      <h2>1. Flash Firmware</h2>
+      <div class="meta-row">
+        <span class="badge">Version: <strong id="fw-version">Loading...</strong></span>
+        <span class="badge">Supported Chips: <strong id="fw-chips">-</strong></span>
+      </div>
+
+      <div class="flash-area">
+        <esp-web-install-button manifest="./manifest.json">
+          <button slot="activate" class="install-btn" type="button">Connect &amp; Flash ESP32</button>
+          <span slot="unsupported" class="warn">Your browser does not support Web Serial. Please open this page in Chrome or Edge on desktop.</span>
+          <span slot="not-allowed" class="warn">Web Serial requires HTTPS (or localhost).</span>
+        </esp-web-install-button>
+        <p class="hint">After flashing completes, you can also open "Logs &amp; Console" right inside the installer dialog to view boot logs and IP address.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. First-Time Wi-Fi Setup (AP Mode)</h2>
+      <ol>
+        <li>After flashing, the ESP32 boots into AP mode and creates the Wi-Fi hotspot <code>ESP-WebSerial-Setup</code>.</li>
+        <li>Connect your phone or computer to <code>ESP-WebSerial-Setup</code>.</li>
+        <li>Wait for the captive portal, or open <code>http://192.168.4.1</code> in your browser.</li>
+        <li>Click <strong>Scan</strong>, pick your Wi-Fi network, enter the password, and click <strong>Save &amp; Connect</strong>.</li>
+        <li>The ESP32 saves your credentials to NVS and reboots onto your Wi-Fi network.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>3. UART Wiring (115200 baud)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ESP32 Pin</th>
+            <th>Function</th>
+            <th>Target Device</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>GPIO 4</code></td>
+            <td>UART TX</td>
+            <td>Target RX</td>
+          </tr>
+          <tr>
+            <td><code>GPIO 5</code></td>
+            <td>UART RX</td>
+            <td>Target TX</td>
+          </tr>
+          <tr>
+            <td><code>GND</code></td>
+            <td>Ground</td>
+            <td>Target GND</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Manual Download (Merged Single .bin)</h2>
+      <p class="hint">Need to flash offline with <code>esptool.py</code>? Download the merged binary and flash at offset <code>0x0</code>:</p>
+      <ul id="download-list" class="download-list">
+        <li class="hint">Loading firmware list...</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>
+    (async () => {
+      const versionEl = document.getElementById('fw-version');
+      const chipsEl = document.getElementById('fw-chips');
+      const downloadListEl = document.getElementById('download-list');
+
+      try {
+        const res = await fetch('./manifest.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('manifest.json not found');
+        const manifest = await res.json();
+
+        versionEl.textContent = manifest.version || 'unknown';
+        const builds = Array.isArray(manifest.builds) ? manifest.builds : [];
+        chipsEl.textContent = builds.map((b) => b.chipFamily).join(', ') || 'None';
+
+        downloadListEl.innerHTML = '';
+        builds.forEach((b) => {
+          const part = b.parts && b.parts[0];
+          if (!part) return;
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.href = `./${part.path}`;
+          a.download = '';
+          a.textContent = `${b.chipFamily}: ${part.path.split('/').pop()} (offset 0x${Number(part.offset || 0).toString(16)})`;
+          li.appendChild(a);
+          downloadListEl.appendChild(li);
+        });
+
+        if (downloadListEl.children.length === 0) {
+          downloadListEl.innerHTML = '<li class="hint">No firmware builds listed yet.</li>';
+        }
+      } catch {
+        versionEl.textContent = 'Not published yet';
+        chipsEl.textContent = 'ESP32';
+        downloadListEl.innerHTML = '<li class="hint">Publish a release tag (e.g. v1.0.0) to generate manifest.json and firmware binaries.</li>';
+      }
+    })();
+  </script>
+</body>
+</html>
