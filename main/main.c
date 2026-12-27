@@ -37,10 +37,11 @@ static void init_uart(void) {
   ESP_ERROR_CHECK(uart_param_config(UART_PORT_NUM, &uart_config));
   ESP_ERROR_CHECK(uart_set_pin(UART_PORT_NUM, TX_PIN, RX_PIN,
                                UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+  gpio_set_pull_mode(RX_PIN, GPIO_PULLUP_ONLY);
 }
 
 static void rx_task(void *arg) {
-  uint8_t *data = (uint8_t *)malloc(BUF_SIZE + 1);
+  uint8_t *data = (uint8_t *)malloc(BUF_SIZE);
   if (data == NULL) {
     ESP_LOGE(TAG, "Failed to allocate UART RX buffer");
     vTaskDelete(NULL);
@@ -51,8 +52,7 @@ static void rx_task(void *arg) {
     int rxBytes = uart_read_bytes(UART_PORT_NUM, data, BUF_SIZE,
                                   100 / portTICK_PERIOD_MS);
     if (rxBytes > 0) {
-      data[rxBytes] = 0;
-      web_server_send_ws_message((char *)data);
+      web_server_send_ws_data(data, (size_t)rxBytes);
     }
   }
   free(data);
@@ -76,6 +76,5 @@ void app_main(void) {
 
   ESP_ERROR_CHECK(web_server_start());
 
-  xTaskCreate(rx_task, "uart_rx_task", 4096, NULL, configMAX_PRIORITIES - 1,
-              NULL);
+  xTaskCreate(rx_task, "uart_rx_task", 4096, NULL, 5, NULL);
 }

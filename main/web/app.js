@@ -2,10 +2,15 @@
   const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const gateway = `${wsProtocol}//${window.location.host}/ws`;
   const MAX_LOG_LENGTH = 100000;
+  const HEARTBEAT_INTERVAL_MS = 15000;
+  const RECONNECT_DELAY_MS = 2000;
 
   let websocket = null;
+  let reconnectTimer = null;
+  let heartbeatTimer = null;
   let copyTimer = null;
   let clearTimer = null;
+  const decoder = new TextDecoder('utf-8', { fatal: false });
 
   const statusEl = document.getElementById('status');
   const terminalEl = document.getElementById('terminal');
@@ -48,31 +53,76 @@
     }
   }
 
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      if (websocket && websocket.readyState === WebSocket.OPEN) {
+        websocket.send('ping');
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      initWebSocket();
+    }, RECONNECT_DELAY_MS);
+  }
+
   function initWebSocket() {
+    if (
+      websocket &&
+      (websocket.readyState === WebSocket.CONNECTING ||
+        websocket.readyState === WebSocket.OPEN)
+    ) {
+      return;
+    }
+
     setStatus('Connecting...', 'connecting');
-    websocket = new WebSocket(gateway);
+    const ws = new WebSocket(gateway);
+    ws.binaryType = 'arraybuffer';
+    websocket = ws;
 
-    websocket.onopen = () => {
+    ws.onopen = () => {
+      if (websocket !== ws) return;
       setStatus('Connected', 'connected');
+      startHeartbeat();
     };
 
-    websocket.onclose = () => {
+    ws.onclose = () => {
+      if (websocket !== ws) return;
+      stopHeartbeat();
       setStatus('Disconnected', 'disconnected');
-      setTimeout(initWebSocket, 2000);
+      scheduleReconnect();
     };
 
-    websocket.onerror = () => {
-      websocket.close();
+    ws.onerror = () => {
+      if (websocket !== ws) return;
+      ws.close();
     };
 
-    websocket.onmessage = onMessage;
+    ws.onmessage = onMessage;
   }
 
   function onMessage(event) {
+    const text =
+      typeof event.data === 'string'
+        ? event.data
+        : decoder.decode(event.data, { stream: true });
+    if (!text) return;
+
     const isAtBottom =
       terminalEl.scrollHeight - terminalEl.scrollTop <= terminalEl.clientHeight + 30;
 
-    terminalEl.appendChild(document.createTextNode(event.data));
+    terminalEl.appendChild(document.createTextNode(text));
 
     if (terminalEl.textContent.length > MAX_LOG_LENGTH) {
       const currentText = terminalEl.textContent;

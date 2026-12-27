@@ -7,12 +7,21 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "wifi_manager.h"
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define WS_MAX_PENDING_BROADCASTS 16
+#define WS_MAX_CLIENT_FDS 16
+
 static const char *TAG = "web_server";
 static httpd_handle_t server = NULL;
-static int global_ws_fd = -1;
+static atomic_int s_pending_broadcasts = 0;
+
+typedef struct {
+  size_t len;
+  uint8_t data[];
+} ws_broadcast_arg_t;
 
 extern const char index_html_start[] asm("_binary_index_html_start");
 extern const char index_html_end[] asm("_binary_index_html_end");
@@ -267,8 +276,8 @@ static esp_err_t favicon_get_handler(httpd_req_t *req) {
 
 static esp_err_t ws_handler(httpd_req_t *req) {
   if (req->method == HTTP_GET) {
-    ESP_LOGI(TAG, "Handshake done, the new connection is opened");
-    global_ws_fd = httpd_req_to_sockfd(req);
+    ESP_LOGI(TAG, "Handshake done, the new connection is opened (fd=%d)",
+             httpd_req_to_sockfd(req));
     return ESP_OK;
   }
 
@@ -291,7 +300,7 @@ static esp_err_t ws_handler(httpd_req_t *req) {
     }
     ws_pkt.payload = buf;
     ret = httpd_ws_recv_frame(req, &ws_pkt, ws_pkt.len);
-    if (ret == ESP_OK) {
+    if (ret == ESP_OK && strcmp((const char *)ws_pkt.payload, "ping") != 0) {
       ESP_LOGI(TAG, "Received packet with message: %s", ws_pkt.payload);
     }
     free(buf);
@@ -299,22 +308,58 @@ static esp_err_t ws_handler(httpd_req_t *req) {
   return ret;
 }
 
-void web_server_send_ws_message(const char *msg) {
-  if (server == NULL || global_ws_fd == -1 || msg == NULL) {
+static void ws_broadcast_work(void *arg) {
+  ws_broadcast_arg_t *msg = (ws_broadcast_arg_t *)arg;
+  if (server != NULL && msg != NULL && msg->len > 0) {
+    int client_fds[WS_MAX_CLIENT_FDS];
+    size_t fds = WS_MAX_CLIENT_FDS;
+
+    if (httpd_get_client_list(server, &fds, client_fds) == ESP_OK) {
+      httpd_ws_frame_t ws_pkt = {
+          .final = true,
+          .fragmented = false,
+          .type = HTTPD_WS_TYPE_BINARY,
+          .payload = msg->data,
+          .len = msg->len,
+      };
+
+      for (size_t i = 0; i < fds; i++) {
+        int fd = client_fds[i];
+        if (httpd_ws_get_fd_info(server, fd) == HTTPD_WS_CLIENT_WEBSOCKET) {
+          esp_err_t ret = httpd_ws_send_frame_async(server, fd, &ws_pkt);
+          if (ret != ESP_OK) {
+            ESP_LOGW(TAG, "WS send failed on fd=%d (%s)", fd,
+                     esp_err_to_name(ret));
+          }
+        }
+      }
+    }
+  }
+
+  free(msg);
+  atomic_fetch_sub(&s_pending_broadcasts, 1);
+}
+
+void web_server_send_ws_data(const uint8_t *data, size_t len) {
+  if (server == NULL || data == NULL || len == 0) {
     return;
   }
 
-  httpd_ws_frame_t ws_pkt;
-  memset(&ws_pkt, 0, sizeof(httpd_ws_frame_t));
-  ws_pkt.payload = (uint8_t *)msg;
-  ws_pkt.len = strlen(msg);
-  ws_pkt.type = HTTPD_WS_TYPE_TEXT;
+  if (atomic_load(&s_pending_broadcasts) >= WS_MAX_PENDING_BROADCASTS) {
+    return;
+  }
 
-  esp_err_t ret = httpd_ws_send_frame_async(server, global_ws_fd, &ws_pkt);
-  if (ret != ESP_OK) {
-    ESP_LOGW(TAG, "WS send failed (%s), clearing client fd",
-             esp_err_to_name(ret));
-    global_ws_fd = -1;
+  ws_broadcast_arg_t *msg = malloc(sizeof(ws_broadcast_arg_t) + len);
+  if (msg == NULL) {
+    return;
+  }
+  msg->len = len;
+  memcpy(msg->data, data, len);
+
+  atomic_fetch_add(&s_pending_broadcasts, 1);
+  if (httpd_queue_work(server, ws_broadcast_work, msg) != ESP_OK) {
+    atomic_fetch_sub(&s_pending_broadcasts, 1);
+    free(msg);
   }
 }
 
@@ -327,6 +372,10 @@ esp_err_t web_server_start(void) {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.max_uri_handlers = 20;
   config.lru_purge_enable = true;
+  config.keep_alive_enable = true;
+  config.keep_alive_idle = 15;
+  config.keep_alive_interval = 5;
+  config.keep_alive_count = 3;
 
   ESP_LOGI(TAG, "Starting server on port: '%d'", config.server_port);
   esp_err_t ret = httpd_start(&server, &config);
@@ -403,6 +452,5 @@ esp_err_t web_server_stop(void) {
 
   esp_err_t ret = httpd_stop(server);
   server = NULL;
-  global_ws_fd = -1;
   return ret;
 }
