@@ -175,7 +175,7 @@
       </div>
 
       <div class="flash-area">
-        <esp-web-install-button manifest="./manifest.json">
+        <esp-web-install-button id="install-button" manifest="./manifest.json">
           <button slot="activate" class="install-btn" type="button">Connect &amp; Flash ESP32</button>
           <span slot="unsupported" class="warn">Your browser does not support Web Serial. Please open this page in Chrome or Edge on desktop.</span>
           <span slot="not-allowed" class="warn">Web Serial requires HTTPS (or localhost).</span>
@@ -239,11 +239,15 @@
       const versionEl = document.getElementById('fw-version');
       const chipsEl = document.getElementById('fw-chips');
       const downloadListEl = document.getElementById('download-list');
+      const installBtn = document.getElementById('install-button');
 
       try {
-        const res = await fetch('./manifest.json', { cache: 'no-store' });
+        const res = await fetch(`./manifest.json?t=${Date.now()}`, { cache: 'no-store' });
         if (!res.ok) throw new Error('manifest.json not found');
         const manifest = await res.json();
+
+        const cacheKey = encodeURIComponent(manifest.version || Date.now());
+        installBtn.setAttribute('manifest', `./manifest.json?v=${cacheKey}`);
 
         versionEl.textContent = manifest.version || 'unknown';
         const builds = Array.isArray(manifest.builds) ? manifest.builds : [];
